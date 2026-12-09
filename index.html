@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Мониторинг — Карта</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f1419;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Верхняя панель: часы + счётчик целей */
+    .top-hud {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      background: rgba(15, 20, 26, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      color: #f3f6fa;
+      white-space: nowrap;
+    }
+
+    .hud-clock {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-variant-numeric: tabular-nums;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      color: #ffffff;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 8px #22c55e;
+      animation: pulse 1.6s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    .hud-divider {
+      width: 1px;
+      height: 18px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .hud-counter {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+
+    .hud-counter-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(239, 68, 68, 0.2);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Кнопка входа для администратора */
+    .admin-login-btn {
+      position: fixed;
+      top: 62px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      padding: 6px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(15, 20, 26, 0.85);
+      backdrop-filter: blur(8px);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .admin-login-btn.hidden {
+      display: none;
+    }
+
+    /* Модалка пароля */
+    .auth-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(6px);
+    }
+
+    .auth-modal.open {
+      display: flex;
+    }
+
+    .auth-box {
+      width: 100%;
+      max-width: 340px;
+      padding: 16px;
+      border-radius: 16px;
+      background: #141b22;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    }
+
+    .auth-title {
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .auth-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.06);
+      color: #ffffff;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .auth-error {
+      font-size: 12px;
+      color: #fca5a5;
+      min-height: 16px;
+    }
+
+    .auth-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    /* Нижняя панель управления админа */
+    .bottom-bar {
+      position: fixed;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      width: calc(100% - 16px);
+      max-width: 560px;
+      padding: 10px;
+      background: rgba(15, 20, 26, 0.92);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      color: #f8fafc;
+    }
+
+    .bottom-bar.admin-visible {
+      display: flex;
+    }
+
+    .type-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+
+    .type-row::-webkit-scrollbar {
+      display: none;
+    }
+
+    .type-chip {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #e2e8f0;
+      background: rgba(255, 255, 255, 0.06);
+      cursor: pointer;
+    }
+
+    .type-chip.active {
+      background: rgba(220, 38, 38, 0.3);
+      border-color: #ef4444;
+      color: #ffffff;
+    }
+
+    .type-chip img {
+      width: 20px;
+      height: 20px;
+      object-fit: contain;
+    }
+
+    .course-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .course-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+
+    .course-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .course-slider {
+      flex: 1;
+      accent-color: #ef4444;
+      cursor: pointer;
+    }
+
+    .compass-row {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 4px;
+    }
+
+    .compass-btn {
+      padding: 5px 0;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f1f5f9;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .compass-btn:active {
+      background: rgba(239, 68, 68, 0.35);
+    }
+
+    .action-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 7px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #f8fafc;
+      background: rgba(255, 255, 255, 0.1);
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn-primary {
+      background: #dc2626;
+      color: #fff;
+      flex: 1;
+    }
+
+    .btn-aim.active-aim {
+      background: #2563eb;
+      color: #fff;
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.2);
+      color: #fca5a5;
+    }
+
+    .btn:disabled {
+      opacity: 0.38;
+      pointer-events: none;
+    }
+
+    /* Маркер цели 48x48 */
+    .target-marker-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+    }
+
+    .target-icon-img {
+      width: 48px;
+      height: 48px;
+      object-fit: contain;
+      transform-origin: center center;
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+      pointer-events: none;
+      will-change: transform;
+    }
+
+    .target-marker-wrap.selected .target-icon-img {
+      filter: drop-shadow(0 0 8px #facc15);
+    }
+
+    .leaflet-control-attribution {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Верхняя панель -->
+  <div class="top-hud">
+    <div class="hud-clock">
+      <span class="live-dot"></span>
+      <span id="clockText">00:00:00</span>
+    </div>
+    <div class="hud-divider"></div>
+    <div class="hud-counter">
+      <span>Целей:</span>
+      <span class="hud-counter-badge" id="targetCount">0</span>
+    </div>
+  </div>
+
+  <!-- Кнопка входа администратора -->
+  <button type="button" class="admin-login-btn" id="openAuthBtn">Войти как администратор</button>
+
+  <!-- Модалка пароля -->
+  <div class="auth-modal" id="authModal">
+    <div class="auth-box">
+      <div class="auth-title">Вход администратора</div>
+      <input type="password" class="auth-input" id="adminPassInput" placeholder="Введите пароль" autocomplete="off" />
+      <div class="auth-error" id="authError"></div>
+      <div class="auth-actions">
+        <button type="button" class="btn" id="cancelAuthBtn" style="flex:1;">Отмена</button>
+        <button type="button" class="btn btn-primary" id="submitAuthBtn">Войти</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Карта -->
+  <div id="map"></div>
+
+  <!-- Панель управления админа -->
+  <div class="bottom-bar" id="adminPanel">
+    <div class="type-row" id="typeSelector"></div>
+
+    <div class="course-box">
+      <div class="course-header">
+        <span id="selectedLabel">Цель не выбрана</span>
+        <span id="courseReadout">Курс: 0° | Нос: 0°</span>
+      </div>
+      <div class="course-slider-row">
+        <button type="button" class="btn" id="rotLeft5Btn" disabled>-5°</button>
+        <button type="button" class="btn" id="rotLeft1Btn" disabled>-1°</button>
+        <input type="range" min="0" max="359" value="0" class="course-slider" id="courseSlider" disabled />
+        <button type="button" class="btn" id="rotRight1Btn" disabled>+1°</button>
+        <button type="button" class="btn" id="rotRight5Btn" disabled>+5°</button>
+      </div>
+      <div class="compass-row" id="compassRow">
+        <button type="button" class="compass-btn" data-deg="0">↑</button>
+        <button type="button" class="compass-btn" data-deg="45">↗</button>
+        <button type="button" class="compass-btn" data-deg="90">→</button>
+        <button type="button" class="compass-btn" data-deg="135">↘</button>
+        <button type="button" class="compass-btn" data-deg="180">↓</button>
+        <button type="button" class="compass-btn" data-deg="225">↙</button>
+        <button type="button" class="compass-btn" data-deg="270">←</button>
+        <button type="button" class="compass-btn" data-deg="315">↖</button>
+      </div>
+    </div>
+
+    <div class="action-row">
+      <button type="button" class="btn btn-primary" id="addModeBtn">+ Цель</button>
+      <button type="button" class="btn btn-aim" id="aimCourseBtn" disabled>Курс тапом</button>
+      <button type="button" class="btn" id="noseMinus1Btn" disabled>Нос -1°</button>
+      <button type="button" class="btn" id="nosePlus1Btn" disabled>Нос +1°</button>
+      <button type="button" class="btn btn-danger" id="delBtn" disabled>Удалить</button>
+    </div>
+  </div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    const ADMIN_KEY = "X8V#4pLm!92Qz@7wR$5tY&3nK*6bH";
+    const urlParams = new URLSearchParams(window.location.search);
+    let isAdmin = urlParams.get("admin") === ADMIN_KEY;
+
+    // Базовая скорость: 480 км/ч; для Шахед-136 и Молнія — 455 км/ч
+    const DEFAULT_SPEED_KMH = 480;
+    const EARTH_RADIUS_M = 6378137;
+    const COURSE_LINE_METERS = 9000;
+    const TARGET_SIZE = 48;
+
+    const TARGET_TYPES = {
+      shahed: {
+        name: "Шахед-136",
+        icon: "https://res.cloudinary.com/hkaavwyt/image/upload/f_auto,q_auto/1000018489",
+        noseOffset: 0,
+        speedKmh: 455
+      },
+      molniya: {
+        name: "Молнія",
+        icon: "https://res.cloudinary.com/hkaavwyt/image/upload/f_auto,q_auto/1000018491",
+        noseOffset: 0,
+        speedKmh: 455
+      },
+      kab: {
+        name: "КАБ",
+        icon: "https://res.cloudinary.com/hkaavwyt/image/upload/f_auto,q_auto/1000018493",
+        noseOffset: 0,
+        speedKmh: DEFAULT_SPEED_KMH
+      },
+      geran34: {
+        name: "Герань-3/4",
+        icon: "https://res.cloudinary.com/hkaavwyt/image/upload/f_auto,q_auto/1000018498",
+        noseOffset: 0,
+        speedKmh: DEFAULT_SPEED_KMH
+      },
+      geran5: {
+        name: "Герань-5",
+        icon: "https://res.cloudinary.com/hkaavwyt/image/upload/f_auto,q_auto/1000018499",
+        noseOffset: 0,
+        speedKmh: DEFAULT_SPEED_KMH
+      },
+      aviation: {
+        name: "Авіація",
+        icon: "https://res.cloudinary.com/hkaavwyt/image/upload/f_auto,q_auto/1000018501",
+        noseOffset: 0,
+        speedKmh: DEFAULT_SPEED_KMH
+      },
+      recon: {
+        name: "Розвідник",
+        icon: "https://res.cloudinary.com/hkaavwyt/image/upload/f_auto,q_auto/1000018503",
+        noseOffset: 0,
+        speedKmh: DEFAULT_SPEED_KMH
+      }
+    };
+
+    function getSpeedMps(typeKey) {
+      const cfg = TARGET_TYPES[typeKey] || TARGET_TYPES.shahed;
+      const kmh = cfg.speedKmh || DEFAULT_SPEED_KMH;
+      return (kmh * 1000) / 3600;
+    }
+
+    let currentTypeKey = "shahed";
+
+    // 1. Карта (Google Рельеф)
+    const map = L.map("map", {
+      zoomControl: false,
+      attributionControl: false
+    }).setView([49.65, 36.85], 8);
+
+    L.tileLayer("https://{s}.google.com/vt/lyrs=p&x={x}&y={y}&z={z}", {
+      maxZoom: 20,
+      subdomains: ["mt0", "mt1", "mt2", "mt3"],
+      crossOrigin: true
+    }).addTo(map);
+
+    // 2. Часы
+    const clockText = document.getElementById("clockText");
+    function updateClock() {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      const ss = String(now.getSeconds()).padStart(2, "0");
+      clockText.textContent = `${hh}:${mm}:${ss}`;
+    }
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    function normalizeAngle(deg) {
+      return ((deg % 360) + 360) % 360;
+    }
+
+    function movePointByBearing(lat, lng, bearingDeg, distanceMeters) {
+      const brng = normalizeAngle(bearingDeg) * (Math.PI / 180);
+      const lat1 = (lat * Math.PI) / 180;
+      const lon1 = (lng * Math.PI) / 180;
+      const angularDist = distanceMeters / EARTH_RADIUS_M;
+
+      const lat2 = Math.asin(
+        Math.sin(lat1) * Math.cos(angularDist) +
+        Math.cos(lat1) * Math.sin(angularDist) * Math.cos(brng)
+      );
+      const lon2 =
+        lon1 +
+        Math.atan2(
+          Math.sin(brng) * Math.sin(angularDist) * Math.cos(lat1),
+          Math.cos(angularDist) - Math.sin(lat1) * Math.sin(lat2)
+        );
+
+      return [(lat2 * 180) / Math.PI, (lon2 * 180) / Math.PI];
+    }
+
+    function bearingBetween(lat1, lng1, lat2, lng2) {
+      const phi1 = (lat1 * Math.PI) / 180;
+      const phi2 = (lat2 * Math.PI) / 180;
+      const dLambda = ((lng2 - lng1) * Math.PI) / 180;
+      const y = Math.sin(dLambda) * Math.cos(phi2);
+      const x =
+        Math.cos(phi1) * Math.sin(phi2) -
+        Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+      return normalizeAngle((Math.atan2(y, x) * 180) / Math.PI);
+    }
+
+    // 3. Управление целями
+    const targets = new Map();
+    let selectedId = null;
+    let addMode = false;
+    let aimCourseMode = false;
+
+    const adminPanel = document.getElementById("adminPanel");
+    const openAuthBtn = document.getElementById("openAuthBtn");
+    const authModal = document.getElementById("authModal");
+    const adminPassInput = document.getElementById("adminPassInput");
+    const authError = document.getElementById("authError");
+    const cancelAuthBtn = document.getElementById("cancelAuthBtn");
+    const submitAuthBtn = document.getElementById("submitAuthBtn");
+
+    const typeSelector = document.getElementById("typeSelector");
+    const targetCountEl = document.getElementById("targetCount");
+    const addModeBtn = document.getElementById("addModeBtn");
+    const aimCourseBtn = document.getElementById("aimCourseBtn");
+    const noseMinus1Btn = document.getElementById("noseMinus1Btn");
+    const nosePlus1Btn = document.getElementById("nosePlus1Btn");
+    const rotLeft5Btn = document.getElementById("rotLeft5Btn");
+    const rotLeft1Btn = document.getElementById("rotLeft1Btn");
+    const rotRight1Btn = document.getElementById("rotRight1Btn");
+    const rotRight5Btn = document.getElementById("rotRight5Btn");
+    const courseSlider = document.getElementById("courseSlider");
+    const courseReadout = document.getElementById("courseReadout");
+    const selectedLabel = document.getElementById("selectedLabel");
+    const delBtn = document.getElementById("delBtn");
+
+    let typeChipsRendered = false;
+
+    function renderTypeChips() {
+      if (typeChipsRendered) return;
+      typeChipsRendered = true;
+      Object.entries(TARGET_TYPES).forEach(([key, cfg]) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "type-chip" + (key === currentTypeKey ? " active" : "");
+        chip.innerHTML = `<img src="${cfg.icon}" alt="${cfg.name}"><span>${cfg.name}</span>`;
+        chip.addEventListener("click", () => {
+          currentTypeKey = key;
+          document.querySelectorAll(".type-chip").forEach((el) => el.classList.remove("active"));
+          chip.classList.add("active");
+        });
+        typeSelector.appendChild(chip);
+      });
+    }
+
+    function resetTrackAnchor(item, lat, lng) {
+      item.anchorLat = lat;
+      item.anchorLng = lng;
+      item.traveledMeters = 0;
+    }
+
+    function updateCourseLine(item, lat, lng) {
+      const endPoint = movePointByBearing(lat, lng, item.angle, COURSE_LINE_METERS);
+      item.courseLine.setLatLngs([[lat, lng], endPoint]);
+    }
+
+    function applyMarkerDomStyle(item, isSelected) {
+      const rootEl = item.marker.getElement();
+      if (!rootEl) return;
+      const wrap = rootEl.querySelector(".target-marker-wrap");
+      const img = rootEl.querySelector(".target-icon-img");
+      if (wrap) {
+        wrap.classList.toggle("selected", Boolean(isSelected && isAdmin));
+      }
+      if (img) {
+        const visualDeg = normalizeAngle(item.angle + item.noseOffset);
+        img.style.transform = `rotate(${visualDeg.toFixed(1)}deg)`;
+      }
+    }
+
+    function applyAdminState() {
+      if (isAdmin) {
+        adminPanel.classList.add("admin-visible");
+        openAuthBtn.classList.add("hidden");
+        renderTypeChips();
+      } else {
+        adminPanel.classList.remove("admin-visible");
+        openAuthBtn.classList.remove("hidden");
+        aimCourseMode = false;
+        aimCourseBtn.classList.remove("active-aim");
+      }
+
+      targets.forEach((item, key) => {
+        const active = isAdmin && key === selectedId;
+        if (item.marker.dragging) {
+          if (isAdmin) item.marker.dragging.enable();
+          else item.marker.dragging.disable();
+        }
+        applyMarkerDomStyle(item, active);
+        item.courseLine.setStyle({
+          opacity: active ? 0.92 : 0.45,
+          weight: active ? 2.5 : 2
+        });
+      });
+      updateHud();
+    }
+
+    openAuthBtn.addEventListener("click", () => {
+      authError.textContent = "";
+      adminPassInput.value = "";
+      authModal.classList.add("open");
+      setTimeout(() => adminPassInput.focus(), 50);
+    });
+
+    cancelAuthBtn.addEventListener("click", () => {
+      authModal.classList.remove("open");
+    });
+
+    function checkPassword() {
+      if (adminPassInput.value.trim() === ADMIN_KEY) {
+        isAdmin = true;
+        authModal.classList.remove("open");
+        applyAdminState();
+      } else {
+        authError.textContent = "Неверный пароль";
+      }
+    }
+
+    submitAuthBtn.addEventListener("click", checkPassword);
+    adminPassInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") checkPassword();
+    });
+
+    function updateHud() {
+      targetCountEl.textContent = targets.size;
+      const hasSelection = isAdmin && selectedId !== null && targets.has(selectedId);
+
+      rotLeft5Btn.disabled = !hasSelection;
+      rotLeft1Btn.disabled = !hasSelection;
+      rotRight1Btn.disabled = !hasSelection;
+      rotRight5Btn.disabled = !hasSelection;
+      courseSlider.disabled = !hasSelection;
+      aimCourseBtn.disabled = !hasSelection;
+      noseMinus1Btn.disabled = !hasSelection;
+      nosePlus1Btn.disabled = !hasSelection;
+      delBtn.disabled = !hasSelection;
+
+      if (!hasSelection) {
+        aimCourseMode = false;
+        aimCourseBtn.classList.remove("active-aim");
+        aimCourseBtn.textContent = "Курс тапом";
+        selectedLabel.textContent = "Цель не выбрана";
+        courseReadout.textContent = "Курс: —";
+        return;
+      }
+
+      const item = targets.get(selectedId);
+      const cfg = TARGET_TYPES[item.typeKey] || TARGET_TYPES.shahed;
+      selectedLabel.textContent = `${cfg.name} (${cfg.speedKmh} км/ч)`;
+      courseReadout.textContent = `Курс: ${Math.round(item.angle)}° | Нос: ${Math.round(item.noseOffset)}°`;
+      courseSlider.value = Math.round(item.angle);
+    }
+
+    function selectTarget(id) {
+      if (!isAdmin) return;
+      selectedId = id;
+      targets.forEach((item, key) => {
+        const active = key === selectedId;
+        applyMarkerDomStyle(item, active);
+        item.courseLine.setStyle({
+          opacity: active ? 0.92 : 0.45,
+          weight: active ? 2.5 : 2
+        });
+      });
+      updateHud();
+    }
+
+    function setTargetCourse(id, newAngle) {
+      const item = targets.get(id);
+      if (!item) return;
+      const pos = item.marker.getLatLng();
+      item.angle = normalizeAngle(newAngle);
+      resetTrackAnchor(item, pos.lat, pos.lng);
+      applyMarkerDomStyle(item, id === selectedId);
+      updateCourseLine(item, pos.lat, pos.lng);
+      if (id === selectedId) updateHud();
+    }
+
+    function adjustNoseOffset(id, deltaDeg) {
+      const item = targets.get(id);
+      if (!item) return;
+      item.noseOffset = normalizeAngle(item.noseOffset + deltaDeg);
+      applyMarkerDomStyle(item, id === selectedId);
+      if (id === selectedId) updateHud();
+    }
+
+    function addTarget(lat, lng, typeKey = currentTypeKey, angle = 180) {
+      const id = "t_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
+      const cfg = TARGET_TYPES[typeKey] || TARGET_TYPES.shahed;
+      const normalizedAngle = normalizeAngle(angle);
+      const noseOffset = normalizeAngle(cfg.noseOffset || 0);
+      const visualDeg = normalizeAngle(normalizedAngle + noseOffset);
+      const lineEnd = movePointByBearing(lat, lng, normalizedAngle, COURSE_LINE_METERS);
+      const halfSize = TARGET_SIZE / 2;
+
+      const courseLine = L.polyline([[lat, lng], lineEnd], {
+        color: "#ef4444",
+        weight: 2.5,
+        dashArray: "7 6",
+        opacity: 0.92,
+        interactive: false
+      }).addTo(map);
+
+      const divIcon = L.divIcon({
+        className: "",
+        iconSize: [TARGET_SIZE, TARGET_SIZE],
+        iconAnchor: [halfSize, halfSize],
+        html: `
+          <div class="target-marker-wrap ${isAdmin ? "selected" : ""}">
+            <img class="target-icon-img" src="${cfg.icon}" style="transform: rotate(${visualDeg}deg);" alt="${cfg.name}" />
+          </div>
+        `
+      });
+
+      const marker = L.marker([lat, lng], {
+        draggable: isAdmin,
+        icon: divIcon
+      }).addTo(map);
+
+      const item = {
+        id,
+        marker,
+        courseLine,
+        typeKey,
+        angle: normalizedAngle,
+        noseOffset,
+        anchorLat: lat,
+        anchorLng: lng,
+        traveledMeters: 0,
+        isDragging: false
+      };
+
+      marker.on("add", () => {
+        applyMarkerDomStyle(item, isAdmin && selectedId === id);
+      });
+
+      marker.on("click", (e) => {
+        if (!isAdmin) return;
+        L.DomEvent.stopPropagation(e);
+        selectTarget(id);
+      });
+
+      marker.on("dragstart", () => {
+        if (!isAdmin) return;
+        item.isDragging = true;
+        selectTarget(id);
+      });
+
+      marker.on("drag", () => {
+        const p = marker.getLatLng();
+        updateCourseLine(item, p.lat, p.lng);
+      });
+
+      marker.on("dragend", () => {
+        const p = marker.getLatLng();
+        item.isDragging = false;
+        resetTrackAnchor(item, p.lat, p.lng);
+        updateCourseLine(item, p.lat, p.lng);
+      });
+
+      targets.set(id, item);
+      if (isAdmin) {
+        selectTarget(id);
+      } else {
+        updateHud();
+      }
+    }
+
+    addModeBtn.addEventListener("click", () => {
+      if (!isAdmin) return;
+      addMode = !addMode;
+      aimCourseMode = false;
+      aimCourseBtn.classList.remove("active-aim");
+      aimCourseBtn.textContent = "Курс тапом";
+      addModeBtn.textContent = addMode ? "Тапни по карте..." : "+ Цель";
+    });
+
+    aimCourseBtn.addEventListener("click", () => {
+      if (!isAdmin || !selectedId || !targets.has(selectedId)) return;
+      aimCourseMode = !aimCourseMode;
+      addMode = false;
+      addModeBtn.textContent = "+ Цель";
+      aimCourseBtn.classList.toggle("active-aim", aimCourseMode);
+      aimCourseBtn.textContent = aimCourseMode ? "Куда летим?" : "Курс тапом";
+    });
+
+    noseMinus1Btn.addEventListener("click", () => {
+      if (!isAdmin || !selectedId || !targets.has(selectedId)) return;
+      adjustNoseOffset(selectedId, -1);
+    });
+
+    nosePlus1Btn.addEventListener("click", () => {
+      if (!isAdmin || !selectedId || !targets.has(selectedId)) return;
+      adjustNoseOffset(selectedId, 1);
+    });
+
+    map.on("click", (e) => {
+      if (!isAdmin) return;
+
+      if (addMode) {
+        addTarget(e.latlng.lat, e.latlng.lng, currentTypeKey, 180);
+        addMode = false;
+        addModeBtn.textContent = "+ Цель";
+        return;
+      }
+
+      if (aimCourseMode && selectedId && targets.has(selectedId)) {
+        const item = targets.get(selectedId);
+        const pos = item.marker.getLatLng();
+        const deg = bearingBetween(pos.lat, pos.lng, e.latlng.lat, e.latlng.lng);
+        setTargetCourse(selectedId, deg);
+        aimCourseMode = false;
+        aimCourseBtn.classList.remove("active-aim");
+        aimCourseBtn.textContent = "Курс тапом";
+        return;
+      }
+
+      selectedId = null;
+      targets.forEach((item) => {
+        const p = item.marker.getLatLng();
+        applyMarkerDomStyle(item, false);
+        item.courseLine.setStyle({ opacity: 0.45, weight: 2 });
+        updateCourseLine(item, p.lat, p.lng);
+      });
+      updateHud();
+    });
+
+    rotLeft5Btn.addEventListener("click", () => {
+      if (!isAdmin || !selectedId || !targets.has(selectedId)) return;
+      setTargetCourse(selectedId, targets.get(selectedId).angle - 5);
+    });
+
+    rotLeft1Btn.addEventListener("click", () => {
+      if (!isAdmin || !selectedId || !targets.has(selectedId)) return;
+      setTargetCourse(selectedId, targets.get(selectedId).angle - 1);
+    });
+
+    rotRight1Btn.addEventListener("click", () => {
+      if (!isAdmin || !selectedId || !targets.has(selectedId)) return;
+      setTargetCourse(selectedId, targets.get(selectedId).angle + 1);
+    });
+
+    rotRight5Btn.addEventListener("click", () => {
+      if (!isAdmin || !selectedId || !targets.has(selectedId)) return;
+      setTargetCourse(selectedId, targets.get(selectedId).angle + 5);
+    });
+
+    courseSlider.addEventListener("input", () => {
+      if (!isAdmin || !selectedId || !targets.has(selectedId)) return;
+      setTargetCourse(selectedId, Number(courseSlider.value));
+    });
+
+    document.querySelectorAll(".compass-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!isAdmin || !selectedId || !targets.has(selectedId)) return;
+        setTargetCourse(selectedId, Number(btn.dataset.deg));
+      });
+    });
+
+    delBtn.addEventListener("click", () => {
+      if (!isAdmin || !selectedId || !targets.has(selectedId)) return;
+      const item = targets.get(selectedId);
+      map.removeLayer(item.marker);
+      map.removeLayer(item.courseLine);
+      targets.delete(selectedId);
+      selectedId = null;
+      updateHud();
+    });
+
+    // 4. Движение строго по курсу с учётом скорости каждого типа цели
+    let lastTick = performance.now();
+    function moveTargets(now) {
+      const dt = (now - lastTick) / 1000;
+      lastTick = now;
+
+      if (dt > 0 && dt < 2 && targets.size > 0) {
+        targets.forEach((item) => {
+          if (item.isDragging) return;
+          item.traveledMeters += getSpeedMps(item.typeKey) * dt;
+          const nextPos = movePointByBearing(
+            item.anchorLat,
+            item.anchorLng,
+            item.angle,
+            item.traveledMeters
+          );
+          item.marker.setLatLng(nextPos);
+          updateCourseLine(item, nextPos[0], nextPos[1]);
+        });
+      }
+
+      requestAnimationFrame(moveTargets);
+    }
+    requestAnimationFrame(moveTargets);
+
+    applyAdminState();
+  </script>
+</body>
+</html>
